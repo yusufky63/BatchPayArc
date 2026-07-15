@@ -4,18 +4,12 @@ import {
   type BatchValidationErrorCode,
   type PaymentRow,
 } from "./batch";
-import {
-  MAX_JOB_PAYMENT_ROWS,
-  validateBatchJobRows,
-} from "./batch-job";
+import { validateBatchJobRows } from "./batch-job";
 
 export const RECIPIENT_CSV_HEADERS = ["recipient", "amount"] as const;
-export const MAX_CSV_RECIPIENTS = MAX_JOB_PAYMENT_ROWS;
-/** Bounds parser memory while leaving ample headroom for 2,000 maximal fields. */
-export const MAX_CSV_CHARACTERS = 1_000_000;
+/** Bounds browser memory without imposing a fixed recipient-count ceiling. */
+export const MAX_CSV_CHARACTERS = 1_250_000;
 export type RecipientCsvRow = PaymentRow;
-
-const MAX_CSV_RECIPIENTS_LABEL = MAX_CSV_RECIPIENTS.toLocaleString("en-US");
 
 type CsvField = "recipient" | "amount";
 type FieldValidationErrorCode = Exclude<
@@ -223,16 +217,6 @@ function rowCountErrors(
     ];
   }
 
-  if (rowNumbers.length > MAX_CSV_RECIPIENTS) {
-    return [
-      {
-        code: "too_many_rows",
-        message: `A maximum of ${MAX_CSV_RECIPIENTS_LABEL} recipients is allowed.`,
-        rowNumber: rowNumbers[MAX_CSV_RECIPIENTS] ?? null,
-      },
-    ];
-  }
-
   return [];
 }
 
@@ -245,7 +229,7 @@ export function importRecipientCsv(input: string): RecipientCsvImportResult {
       errors: [
         {
           code: "file_too_large",
-          message: "CSV content must be 1,000,000 characters or smaller.",
+          message: "CSV content must be 1,250,000 characters or smaller.",
           rowNumber: null,
         },
       ],
@@ -347,12 +331,6 @@ function escapeCsvField(value: string) {
 }
 
 export function exportRecipientCsv(rows: readonly RecipientCsvRow[]) {
-  if (rows.length > MAX_CSV_RECIPIENTS) {
-    throw new RangeError(
-      `Cannot export more than ${MAX_CSV_RECIPIENTS_LABEL} recipients.`,
-    );
-  }
-
   return [
     RECIPIENT_CSV_HEADERS.join(","),
     ...rows.map((row) =>

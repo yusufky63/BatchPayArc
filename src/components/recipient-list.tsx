@@ -8,7 +8,6 @@ import {
   MAX_AMOUNT_INPUT_LENGTH,
   MIN_PAYMENT_ROWS,
 } from "@/lib/batch";
-import { MAX_JOB_PAYMENT_ROWS } from "@/lib/batch-job";
 
 export const RECIPIENT_PAGE_SIZE = 100;
 
@@ -70,7 +69,6 @@ export function RecipientList({
   const visibleEnd = Math.min(pageStart + visibleRows.length, rows.length);
   const rowNumberWidth = Math.max(2, String(rows.length).length);
   const rowCountLabel = rows.length.toLocaleString("en-US");
-  const maxRowCountLabel = MAX_JOB_PAYMENT_ROWS.toLocaleString("en-US");
 
   useEffect(() => {
     if (
@@ -104,7 +102,6 @@ export function RecipientList({
   }
 
   function addRecipient() {
-    if (rows.length >= MAX_JOB_PAYMENT_ROWS) return;
     onAdd();
     setPagination({
       originRowId,
@@ -249,12 +246,12 @@ export function RecipientList({
         className="add-recipient"
         type="button"
         onClick={addRecipient}
-        disabled={disabled || rows.length >= MAX_JOB_PAYMENT_ROWS}
+        disabled={disabled}
       >
-        <Plus size={18} />
+        <Plus size={18} aria-hidden="true" />
         <span>Add another recipient</span>
         <small>
-          {rowCountLabel} / {maxRowCountLabel}
+          {rowCountLabel} {rows.length === 1 ? "recipient" : "recipients"}
         </small>
       </button>
     </div>

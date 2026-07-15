@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_CSV_CHARACTERS,
-  MAX_CSV_RECIPIENTS,
   exportRecipientCsv,
   importRecipientCsv,
   parseRecipientCsv,
@@ -67,7 +66,7 @@ describe("recipient CSV utilities", () => {
   it("rejects oversized CSV content before tokenizing rows", () => {
     const result = importRecipientCsv("x".repeat(MAX_CSV_CHARACTERS + 1));
 
-    expect(MAX_CSV_CHARACTERS).toBe(1_000_000);
+    expect(MAX_CSV_CHARACTERS).toBe(1_250_000);
     expect(result).toEqual({
       isValid: false,
       rows: [],
@@ -75,7 +74,7 @@ describe("recipient CSV utilities", () => {
       errors: [
         {
           code: "file_too_large",
-          message: "CSV content must be 1,000,000 characters or smaller.",
+          message: "CSV content must be 1,250,000 characters or smaller.",
           rowNumber: null,
         },
       ],
@@ -210,49 +209,35 @@ describe("recipient CSV utilities", () => {
     );
   });
 
-  it("allows 2,000 recipients and identifies the first excess CSV row", () => {
-    const rows = Array.from({ length: MAX_CSV_RECIPIENTS }, (_, index) =>
+  it("imports 20,000 recipients without a fixed row-count ceiling", () => {
+    const rows = Array.from({ length: 20_000 }, (_, index) =>
       `${recipientAddress(index + 1)},1`,
     );
-    const atLimit = importRecipientCsv(
+    const result = importRecipientCsv(
       ["recipient,amount", ...rows].join("\n"),
     );
-    const overLimit = importRecipientCsv(
-      [
-        "recipient,amount",
-        ...rows,
-        `${recipientAddress(MAX_CSV_RECIPIENTS + 1)},1`,
-      ].join(
-        "\n",
-      ),
-    );
 
-    expect(MAX_CSV_RECIPIENTS).toBe(2_000);
-    expect(atLimit.isValid).toBe(true);
-    expect(atLimit.rows).toHaveLength(2_000);
-    expect(overLimit.errors).toContainEqual({
-      code: "too_many_rows",
-      message: "A maximum of 2,000 recipients is allowed.",
-      rowNumber: 2_002,
-    });
+    expect(result.isValid).toBe(true);
+    expect(result.rows).toHaveLength(20_000);
+    expect(result.rows.at(-1)?.recipient).toBe(recipientAddress(20_000));
   });
 
-  it("validates the 2,000th recipient instead of truncating at one batch", () => {
-    const rows = Array.from({ length: MAX_CSV_RECIPIENTS }, (_, index) =>
+  it("validates the 20,000th recipient instead of truncating the list", () => {
+    const rows = Array.from({ length: 20_000 }, (_, index) =>
       `${recipientAddress(index + 1)},1`,
     );
-    rows[MAX_CSV_RECIPIENTS - 1] = "not-an-address,1";
+    rows[19_999] = "not-an-address,1";
 
     const result = importRecipientCsv(
       ["recipient,amount", ...rows].join("\n"),
     );
 
-    expect(result.rows).toHaveLength(2_000);
+    expect(result.rows).toHaveLength(20_000);
     expect(result.errors).toContainEqual({
       code: "invalid_recipient",
       field: "recipient",
       message: "Enter a valid EVM recipient address.",
-      rowNumber: 2_001,
+      rowNumber: 20_001,
     });
   });
 
@@ -286,14 +271,14 @@ describe("recipient CSV utilities", () => {
     );
   });
 
-  it("refuses to export more than 2,000 recipients", () => {
-    const rows = Array.from({ length: MAX_CSV_RECIPIENTS + 1 }, (_, index) => ({
+  it("exports 20,000 recipients without a fixed row-count ceiling", () => {
+    const rows = Array.from({ length: 20_000 }, (_, index) => ({
       recipient: recipientAddress(index + 1),
       amount: "1",
     }));
+    const exported = exportRecipientCsv(rows);
 
-    expect(() => exportRecipientCsv(rows)).toThrow(
-      "Cannot export more than 2,000 recipients.",
-    );
+    expect(exported.split("\n")).toHaveLength(20_001);
+    expect(exported).toContain(`${recipientAddress(20_000)},1`);
   });
 });

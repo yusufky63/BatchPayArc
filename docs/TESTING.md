@@ -41,22 +41,24 @@ automated funded-testnet suite in the repository.
 
 The current Vitest/Testing Library tests exercise:
 
-- 2-2,000 run validation and the 100-recipient single-transaction guard;
+- 2+ row run validation with no fixed total-recipient ceiling, plus the
+  100-recipient single-transaction guard;
 - invalid EVM and zero-address rejection;
 - positive plain-decimal parsing and 6-decimal precision;
 - uint256 bounds and `bigint` totals;
 - case-insensitive duplicate detection;
 - Arc Testnet configuration, ordered RPC fallback, and wallet/RPC error mapping;
 - CSV header aliases, BOM/line-ending/blank-line handling, quoting, physical row
-  mapping, malformed input, 1 MB/2,000-row limits, canonical escaped
+  mapping, malformed input, the 1.25 MB resource limit, large-list imports,
+  canonical escaped
   export, and spreadsheet-formula prefix neutralization;
 - browser CSV controls for successful replacement, invalid-import preservation,
   physical-row feedback, and current-row download;
 - verified receipt rendering and result-CSV download;
 - strict USDC/Multicall3From allowlists, canonical ERC-20 transfer calldata,
   and `allowFailure: false` calls;
-- deterministic job plans and digests, input-order preservation, 2,000-recipient
-  runs, 100-recipient chunks, singleton avoidance (`101 -> 99 + 2`), and
+- deterministic job plans and digests, input-order preservation, 20,000-row
+  stress cases, 100-recipient chunks, singleton avoidance (`101 -> 99 + 2`), and
   per-chunk progress/state transitions;
 - runner orchestration for immutable multi-chunk completion snapshots, exact run
   identity on errors, explicit wallet rejection versus ambiguous no-hash
@@ -141,7 +143,8 @@ The browser wallet must perform all signing.
 
 ### Input validation
 
-- Fewer than 2 and more than 2,000 rows are blocked.
+- Fewer than 2 rows are blocked. Lists above 100 rows are planned as multiple
+  transactions; BatchPayArc imposes no fixed total-recipient count ceiling.
 - Invalid and zero addresses are rejected.
 - `0`, negative, scientific-notation, malformed, and over-6-decimal amounts are
   rejected.
@@ -151,7 +154,8 @@ The browser wallet must perform all signing.
 - The displayed total matches an independent integer calculation.
 - 101 rows are reported as two transactions of 99 and 2; no one-recipient final
   transaction is produced.
-- 2,000 rows are reported as 20 transactions of 100.
+- A large list reports the expected number of transactions and preserves every
+  source-row range without creating a one-recipient final transaction.
 
 ### CSV-originated lists
 
@@ -164,9 +168,9 @@ Test both the browser controls and the underlying
 - reject missing/invalid headers, malformed quotes, and unexpected column
   counts with physical row numbers;
 - apply domain validation and duplicate warnings to the correct physical rows;
-- accept 2-2,000 data rows and identify the first excess row;
-- reject browser-selected files above 1,000,000 bytes before parsing and direct
-  input strings above 1,000,000 characters;
+- accept 2+ data rows with no fixed row-count ceiling;
+- reject browser-selected files above 1,250,000 bytes before parsing and direct
+  input strings above 1,250,000 JavaScript characters;
 - replace the current list after a wholly valid import, but leave it unchanged
   after any invalid import;
 - display no more than three detailed import errors plus the remaining count;
@@ -179,7 +183,7 @@ Test both the browser controls and the underlying
 - after a verified one-transaction run, download result rows as
   `batchpayarc-<first-eight-hash-characters>.csv` and confirm that the file
   remains a two-column recipient/amount list rather than receipt proof; and
-- reject export input above 2,000 rows.
+- export large valid lists without imposing a row-count ceiling.
 
 Confirm that exported recipient rows are not presented as validated or
 submitted, and that importing a new file replaces rather than merges the visible
@@ -205,9 +209,10 @@ atomicity boundary.
   `Transfer` logs.
 - A 100-recipient batch is attempted as one transaction and, if simulation/gas
   estimation accepts it, produces 100 expected ERC-20 logs.
-- A 101-recipient run asks for two sequential wallet confirmations (99 and 2),
-  and a 2,000-recipient run asks for 20 confirmations of 100. Each transaction
-  has an independent hash, gas charge, receipt, and proof.
+- A 101-recipient run asks for two sequential wallet confirmations (99 and 2).
+  For a general list of `N` recipients, confirm that every planned chunk has at
+  most 100 recipients and that each transaction has an independent hash, gas
+  charge, receipt, and proof.
 - A chunk that exceeds current gas/block/calldata/provider constraints fails
   before signing; no later chunk starts.
 - A forced subcall failure reverts its whole transaction; no recipient in that

@@ -12,9 +12,8 @@ import {
   BatchExecutionError,
   MAX_PAYMENT_ROWS,
   MAX_UINT256,
-  MAX_VALIDATION_PAYMENT_ROWS,
   MIN_PAYMENT_ROWS,
-  buildBatchTransaction,
+  assertArcBatchContext,
   validatePaymentRows,
   type BatchValidationResult,
   type PaymentRow,
@@ -27,7 +26,6 @@ import {
 } from "./arc";
 
 export const BATCH_JOB_SCHEMA_VERSION = 1 as const;
-export const MAX_JOB_PAYMENT_ROWS = MAX_VALIDATION_PAYMENT_ROWS;
 export const DEFAULT_JOB_CHUNK_SIZE = MAX_PAYMENT_ROWS;
 
 export type BatchJobChunkStatus =
@@ -220,13 +218,8 @@ function freezePayment(payment: BatchJobPayment): BatchJobPayment {
 function normalizePayments(
   payments: CreateBatchJobPlanInput["payments"],
 ): readonly BatchJobPayment[] {
-  if (
-    payments.length < MIN_PAYMENT_ROWS ||
-    payments.length > MAX_JOB_PAYMENT_ROWS
-  ) {
-    fail(
-      `A batch job must contain between ${MIN_PAYMENT_ROWS} and ${MAX_JOB_PAYMENT_ROWS.toLocaleString("en-US")} recipients.`,
-    );
+  if (payments.length < MIN_PAYMENT_ROWS) {
+    fail(`A batch job must contain at least ${MIN_PAYMENT_ROWS} recipients.`);
   }
 
   return Object.freeze(
@@ -260,7 +253,7 @@ function normalizePayments(
 export function validateBatchJobRows(
   rows: readonly PaymentRow[],
 ): BatchValidationResult {
-  return validatePaymentRows(rows, { maxRows: MAX_JOB_PAYMENT_ROWS });
+  return validatePaymentRows(rows, { maxRows: null });
 }
 
 export function computeBatchJobChunkSizes(
@@ -268,13 +261,10 @@ export function computeBatchJobChunkSizes(
   maxChunkSize = DEFAULT_JOB_CHUNK_SIZE,
 ): readonly number[] {
   if (
-    !Number.isInteger(paymentCount) ||
-    paymentCount < MIN_PAYMENT_ROWS ||
-    paymentCount > MAX_JOB_PAYMENT_ROWS
+    !Number.isSafeInteger(paymentCount) ||
+    paymentCount < MIN_PAYMENT_ROWS
   ) {
-    fail(
-      `Payment count must be between ${MIN_PAYMENT_ROWS} and ${MAX_JOB_PAYMENT_ROWS.toLocaleString("en-US")}.`,
-    );
+    fail(`Payment count must be an integer of at least ${MIN_PAYMENT_ROWS}.`);
   }
   if (
     !Number.isInteger(maxChunkSize) ||
@@ -320,6 +310,7 @@ export function createBatchJobPlan(
   const multicallAddress =
     input.multicallAddress ?? MULTICALL3_FROM_ADDRESS;
   const maxChunkSize = input.maxChunkSize ?? DEFAULT_JOB_CHUNK_SIZE;
+  assertArcBatchContext({ chainId, usdcAddress, multicallAddress });
   const sender = normalizeSender(input.sender);
   const payments = normalizePayments(input.payments);
   const chunkSizes = computeBatchJobChunkSizes(
@@ -346,14 +337,6 @@ export function createBatchJobPlan(
   for (const [index, size] of chunkSizes.entries()) {
     const end = start + size;
     const chunkPayments = Object.freeze(payments.slice(start, end));
-
-    // Reuse the hardened single-transaction builder as the final chunk guard.
-    buildBatchTransaction({
-      payments: chunkPayments,
-      usdcAddress,
-      multicallAddress,
-      chainId,
-    });
 
     chunks.push(
       Object.freeze({

@@ -4,7 +4,6 @@ import { getAddress, type Address, type Hex } from "viem";
 import { ARC_CHAIN_ID, MULTICALL3_FROM_ADDRESS, USDC_ADDRESS } from "./arc";
 import { BatchExecutionError, type PaymentRow } from "./batch";
 import {
-  MAX_JOB_PAYMENT_ROWS,
   computeBatchJobChunkSizes,
   createBatchJobPlan,
   createBatchJobRun,
@@ -122,7 +121,7 @@ function expectExecutionError(action: () => unknown, reason: string) {
 }
 
 describe("batch-job full-list validation", () => {
-  it.each([2, 99, 100, 101, 199, 200, 201, 2_000])(
+  it.each([2, 99, 100, 101, 199, 200, 201, 2_000, 20_001])(
     "validates every row in a %i-recipient job",
     (count) => {
       const result = validateBatchJobRows(makeRows(count));
@@ -133,20 +132,9 @@ describe("batch-job full-list validation", () => {
     },
   );
 
-  it("rejects 2,001 rows at the bounded job limit", () => {
-    const result = validateBatchJobRows(makeRows(MAX_JOB_PAYMENT_ROWS + 1));
-
-    expect(result.isValid).toBe(false);
-    expect(result.errors).toContainEqual({
-      code: "too_many_rows",
-      message: "You can add up to 2,000 recipients.",
-    });
-    expect(result.payments).toHaveLength(MAX_JOB_PAYMENT_ROWS);
-  });
-
   it("does not truncate validation errors after the first transaction chunk", () => {
-    const rows = makeRows(MAX_JOB_PAYMENT_ROWS);
-    rows[1_799] = { recipient: "not-an-address", amount: "0" };
+    const rows = makeRows(20_000);
+    rows[19_999] = { recipient: "not-an-address", amount: "0" };
 
     const result = validateBatchJobRows(rows);
 
@@ -155,11 +143,11 @@ describe("batch-job full-list validation", () => {
       expect.arrayContaining([
         expect.objectContaining({
           code: "invalid_recipient",
-          rowIndex: 1_799,
+          rowIndex: 19_999,
         }),
         expect.objectContaining({
           code: "non_positive_amount",
-          rowIndex: 1_799,
+          rowIndex: 19_999,
         }),
       ]),
     );
@@ -195,18 +183,27 @@ describe("deterministic singleton-free chunk planning", () => {
     expect(computeBatchJobChunkSizes(count)).toEqual(expected);
   });
 
-  it("partitions 2,000 recipients into twenty 100-recipient chunks", () => {
-    const sizes = computeBatchJobChunkSizes(MAX_JOB_PAYMENT_ROWS);
+  it("partitions 20,000 recipients into two hundred 100-recipient chunks", () => {
+    const sizes = computeBatchJobChunkSizes(20_000);
 
-    expect(sizes).toHaveLength(20);
-    expect(sizes).toEqual(Array.from({ length: 20 }, () => 100));
+    expect(sizes).toHaveLength(200);
+    expect(sizes).toEqual(Array.from({ length: 200 }, () => 100));
     expect(sizes.every((size) => size >= 2 && size <= 100)).toBe(true);
     expect(Object.isFrozen(sizes)).toBe(true);
   });
 
-  it("rejects an oversized 2,001-recipient plan", () => {
+  it("keeps planning beyond 20,000 without a singleton final chunk", () => {
+    const sizes = computeBatchJobChunkSizes(20_001);
+
+    expect(sizes).toHaveLength(201);
+    expect(sizes.slice(-3)).toEqual([100, 99, 2]);
+    expect(sizes.reduce((total, size) => total + size, 0)).toBe(20_001);
+    expect(sizes.every((size) => size >= 2 && size <= 100)).toBe(true);
+  });
+
+  it("rejects payment counts outside JavaScript's safe-integer range", () => {
     expectExecutionError(
-      () => computeBatchJobChunkSizes(MAX_JOB_PAYMENT_ROWS + 1),
+      () => computeBatchJobChunkSizes(Number.MAX_SAFE_INTEGER + 1),
       "invalid_batch_size",
     );
   });

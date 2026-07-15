@@ -58,7 +58,7 @@ export function CsvControls({ rows, disabled, onImport }: CsvControlsProps) {
     if (file.size > MAX_CSV_FILE_BYTES) {
       setFeedback({
         kind: "error",
-        message: "CSV files must be 1 MB or smaller.",
+        message: "CSV files must be 1.25 MB or smaller.",
       });
       return;
     }
@@ -154,7 +154,7 @@ export function CsvControls({ rows, disabled, onImport }: CsvControlsProps) {
         </button>
       </div>
       <span className="csv-tools__schema" id="csv-schema">
-        UTF-8 / recipient,amount / 2&ndash;2,000 rows
+        UTF-8 / recipient,amount / 2+ rows / up to 1.25 MB
       </span>
       {feedback ? (
         <p

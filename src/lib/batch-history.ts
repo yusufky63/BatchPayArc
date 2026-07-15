@@ -7,7 +7,6 @@ import {
 
 import {
   BATCH_JOB_SCHEMA_VERSION,
-  MAX_JOB_PAYMENT_ROWS,
   createBatchJobPlan,
   selectActiveChunk,
   type BatchJobAttempt,
@@ -182,6 +181,25 @@ function readBigInt(value: unknown, label: string, allowZero = true) {
   return parsed;
 }
 
+function readAggregateBigInt(
+  value: unknown,
+  label: string,
+  maximum: bigint,
+) {
+  if (
+    typeof value !== "string" ||
+    value.length > maximum.toString().length ||
+    !DECIMAL_PATTERN.test(value)
+  ) {
+    corrupt(`${label} is not a canonical aggregate decimal integer.`);
+  }
+  const parsed = BigInt(value);
+  if (parsed <= 0n || parsed > maximum) {
+    corrupt(`${label} is outside the supported aggregate range.`);
+  }
+  return parsed;
+}
+
 function readAddress(value: unknown, label: string): Address {
   if (
     typeof value !== "string" ||
@@ -288,8 +306,7 @@ function parsePlan(value: unknown): BatchJobPlan {
   const paymentsValue = value.payments;
   if (
     !Array.isArray(paymentsValue) ||
-    paymentsValue.length < 2 ||
-    paymentsValue.length > MAX_JOB_PAYMENT_ROWS
+    paymentsValue.length < 2
   ) {
     corrupt("History payment list size is invalid.");
   }
@@ -333,7 +350,11 @@ function parsePlan(value: unknown): BatchJobPlan {
     }
   })();
   const storedDigest = readHash(value.digest, "History plan digest");
-  const storedTotal = readBigInt(value.totalAmount, "History plan total");
+  const storedTotal = readAggregateBigInt(
+    value.totalAmount,
+    "History plan total",
+    MAX_UINT256 * BigInt(payments.length),
+  );
 
   if (
     plan.digest.toLowerCase() !== storedDigest.toLowerCase() ||

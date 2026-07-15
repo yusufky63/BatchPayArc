@@ -10,25 +10,31 @@ This document was checked against the official Arc documentation on 15 July
 
 ## End-to-end flow
 
-1. **Compose.** Enter 2–2,000 recipients manually or import a UTF-8 CSV with a
-   `recipient,amount` or `address,amount` header.
+1. **Compose.** Enter at least 2 recipients manually or import a UTF-8 CSV with
+   a `recipient,amount` or `address,amount` header. The application does not set
+   a fixed total-recipient ceiling, but browser and storage guardrails still
+   bound what a particular run can process.
 2. **Validate.** The browser rejects invalid or zero EVM addresses, non-positive
    values, scientific notation, values above six decimal places, and lists
-   outside the supported row range. Duplicate rows remain distinct and require
-   explicit acknowledgement.
+   below the 2-row minimum. Duplicate rows remain distinct and require explicit
+   acknowledgement.
 3. **Plan.** The ordered list is divided into deterministic chunks of no more
-   than 100 transfers. The planner avoids a one-recipient final chunk, so 101
-   rows become `99 + 2`; 2,000 rows become `20 × 100`.
+   than 100 transfers. For `N >= 2` recipients, the number of transactions is
+   `ceil(N / 100)`. The planner avoids a one-recipient final chunk, so 101 rows
+   become `99 + 2` rather than `100 + 1`.
 4. **Checkpoint.** Before sending, the run plan is stored in this origin's
    `localStorage`, including its sender, ordered payments, chunk boundaries, and
-   integrity digest.
+   integrity digest. If the required initial checkpoint cannot fit within the
+   3,000,000-character application budget or the browser rejects the write, the
+   run fails closed before a wallet prompt or transaction begins.
 5. **Preflight.** For a new run, the app confirms that the configured USDC and
    `Multicall3From` addresses contain bytecode. Before every signature it checks
    account and chain, simulates the exact `aggregate3` call, estimates gas, and
    verifies that the USDC balance covers every payment plus the next
    transaction's gas reserve.
 6. **Authorize.** The connected injected EOA wallet signs one transaction for
-   each chunk. A 2,000-row run therefore requires 20 separate wallet approvals.
+   each chunk. A completed `N`-recipient run therefore requires
+   `ceil(N / 100)` separate wallet approvals.
 7. **Execute.** Each row is encoded as
    `USDC.transfer(recipient, amountInSixDecimals)` and submitted in
    `Multicall3From.aggregate3(calls)` with native `value = 0` and
@@ -93,6 +99,27 @@ BatchPayArc therefore applies a conservative **100 transfers per transaction**
 policy and simulates every chunk. This is an application limit, not an Arc
 protocol guarantee.
 
+The application does not impose a fixed total-recipient count, but it does not
+promise that an arbitrarily large run will fit. For a valid list of `N >= 2`
+rows:
+
+- the planner creates `ceil(N / 100)` ordered transactions;
+- every transaction contains between 2 and 100 transfers;
+- when a normal 100-row split would leave one row, the planner rebalances the
+  tail, as in `101 = 99 + 2`;
+- browser-selected CSV files and parsed CSV strings are each limited to
+  1,250,000 bytes and 1,250,000 JavaScript characters respectively;
+- serialized local history, including the complete plan and checkpoints, is
+  limited to 3,000,000 JavaScript characters; and
+- browser memory/CPU, `localStorage` quota, wallet behavior, RPC request and
+  estimation limits, calldata, and Arc transaction/block gas can impose lower
+  practical limits.
+
+Before a new run can execute, its complete plan must be persisted. Before each
+wallet request, the new attempt state must also be persisted. If either required
+pre-wallet checkpoint cannot be saved, the application stops before invoking
+the wallet or starting that transaction.
+
 Atomicity is transaction-local:
 
 - `allowFailure: false` means one failed transfer reverts its entire chunk;
@@ -115,6 +142,12 @@ database.
   is not a distributed lock.
 - Exported history JSON is also unencrypted and the app does not import it.
 
+History is capped at 3,000,000 serialized JavaScript characters. Old completed
+runs may be pruned first, but unfinished runs are not silently discarded to make
+space. A new run whose complete initial checkpoint cannot be persisted is
+rejected before any wallet prompt or transaction; a required checkpoint failure
+during an existing run stops progress before a later chunk can begin.
+
 The internal v1 storage and digest namespace intentionally retains its original
 identifier so existing local checkpoints remain readable after the BatchPayArc
 rebrand.
@@ -133,7 +166,7 @@ rebrand.
 
 ## Official Arc references
 
-- [Connect to Arc](https://docs.arc.io/arc/references/connect-to-arc)
+- [Connect to Arc](https://docs.arc.io/integrate/connect-to-arc)
 - [Contract addresses](https://docs.arc.io/arc/references/contract-addresses)
 - [Batched transactions](https://docs.arc.io/arc/concepts/batched-transactions)
 - [Send batch USDC transfers](https://docs.arc.io/arc/tutorials/batch-usdc-transfers)

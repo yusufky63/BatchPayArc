@@ -9,7 +9,13 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { erc20Abi } from "viem";
 import {
   useConnect,
@@ -39,7 +45,6 @@ import {
   selectBatchJobProgress,
   selectRetryableChunk,
   validateBatchJobRows,
-  MAX_JOB_PAYMENT_ROWS,
 } from "@/lib/batch-job";
 import {
   ARC_CHAIN_ID,
@@ -102,14 +107,19 @@ export function BatchPayApp() {
 
   const isRightNetwork =
     connection.isConnected && connection.chainId === ARC_CHAIN_ID;
-  const validation = useMemo(() => validateBatchJobRows(rows), [rows]);
+  const deferredRows = useDeferredValue(rows);
+  const validationPending = deferredRows !== rows;
+  const validation = useMemo(
+    () => validateBatchJobRows(deferredRows),
+    [deferredRows],
+  );
   const chunkSizes = useMemo(
     () => computeBatchJobChunkSizes(rows.length, MAX_PAYMENT_ROWS),
     [rows.length],
   );
   const batchCount = chunkSizes.length;
   const nextBatchPreview = useMemo(() => {
-    if (!validation.isValid) {
+    if (validationPending || !validation.isValid) {
       return { calls: [], totalAmount: 0n };
     }
     const payments = validation.payments.slice(0, chunkSizes[0]);
@@ -120,7 +130,7 @@ export function BatchPayApp() {
         0n,
       ),
     };
-  }, [chunkSizes, validation]);
+  }, [chunkSizes, validation, validationPending]);
 
   const preview = useBatchPreview({
     account: connection.address,
@@ -131,6 +141,7 @@ export function BatchPayApp() {
     enabled:
       connection.isConnected &&
       isRightNetwork &&
+      !validationPending &&
       validation.isValid &&
       !runner.isBusy &&
       runner.stage !== "success",
@@ -150,6 +161,7 @@ export function BatchPayApp() {
 
   const visibleErrors = useMemo(() => {
     const mapped: Record<string, RecipientFieldErrors> = {};
+    if (validationPending) return mapped;
 
     for (const error of validation.errors) {
       if (error.rowIndex === undefined || !error.field) continue;
@@ -161,9 +173,11 @@ export function BatchPayApp() {
     }
 
     return mapped;
-  }, [rows, submitAttempted, touched, validation.errors]);
+  }, [rows, submitAttempted, touched, validation.errors, validationPending]);
 
-  const duplicateMessage = describeDuplicateWarnings(validation.warnings);
+  const duplicateMessage = validationPending
+    ? ""
+    : describeDuplicateWarnings(validation.warnings);
   const walletBalance =
     typeof usdcBalance.data === "bigint"
       ? formatWalletBalance(usdcBalance.data)
@@ -224,7 +238,6 @@ export function BatchPayApp() {
   }
 
   function addRecipient() {
-    if (rows.length >= MAX_JOB_PAYMENT_ROWS) return;
     nextRowId.current += 1;
     setRows((current) => [
       ...current,
@@ -287,14 +300,6 @@ export function BatchPayApp() {
     const snapshotValidation = validateBatchJobRows(rows);
     if (!snapshotValidation.isValid) {
       setSubmitAttempted(true);
-      setTouched(
-        new Set(
-          rows.flatMap((row) => [
-            `${row.id}:recipient`,
-            `${row.id}:amount`,
-          ]),
-        ),
-      );
       focusFirstInvalidField(snapshotValidation);
       return;
     }
@@ -402,6 +407,7 @@ export function BatchPayApp() {
     if (runner.stage === "signature") return "Approve in wallet";
     if (runner.stage === "pending") return "Finalizing transaction…";
     if (runner.stage === "verifying") return "Verifying transfers…";
+    if (validationPending) return "Validating recipients…";
     if (!validation.isValid) return "Complete recipient details";
     if (validation.warnings.length > 0 && !duplicateConfirmed) {
       return "Confirm duplicate recipients";
@@ -422,6 +428,7 @@ export function BatchPayApp() {
     (runner.isBusy ||
       !runner.ready ||
       Boolean(runner.error) ||
+      validationPending ||
       !validation.isValid ||
       (validation.warnings.length > 0 && !duplicateConfirmed) ||
       preview.status !== "ready" ||
@@ -429,12 +436,16 @@ export function BatchPayApp() {
   const actionBusy =
     connect.isPending ||
     switchChain.isPending ||
+    validationPending ||
     preview.status === "loading" ||
     runner.isBusy;
   const summaryError =
     walletActionError ??
     runner.error ??
-    (connection.isConnected && isRightNetwork && validation.isValid
+    (connection.isConnected &&
+      isRightNetwork &&
+      !validationPending &&
+      validation.isValid
       ? preview.error
       : undefined);
 
@@ -471,7 +482,7 @@ export function BatchPayApp() {
         <section className="hero" aria-labelledby="page-title">
           <div className="hero__arc" aria-hidden="true">
             <span>01</span>
-            <span>2000</span>
+            <span>BATCH</span>
           </div>
           <div className="hero__copy">
             <span className="eyebrow">
@@ -486,8 +497,9 @@ export function BatchPayApp() {
           <div className="hero__manifesto">
             <span className="micro-label">Arc / PAYMENT RAIL</span>
             <p>
-              2–2,000 recipients. Up to 100 per atomic Arc transaction. Local
-              checkpoints keep every run visible and resumable.
+              Recipient lists are divided into atomic Arc transactions of up to
+              100 transfers. Local checkpoints keep every run visible and
+              resumable.
             </p>
           </div>
           <div className="hero__metrics" aria-label="Product features">
@@ -496,8 +508,8 @@ export function BatchPayApp() {
               <span>PER TX</span>
             </div>
             <div>
-              <strong>2K</strong>
-              <span>PER RUN</span>
+              <strong>AUTO</strong>
+              <span>BATCH</span>
             </div>
             <div>
               <strong>LOCAL</strong>
@@ -589,8 +601,8 @@ export function BatchPayApp() {
                 </div>
               </div>
               <p className="composer-panel__intro">
-                Enter 2–2,000 Arc addresses and test USDC amounts. The run is
-                split into sequential transactions of at most 100 recipients;
+                Enter at least two Arc addresses and test USDC amounts. The run
+                is split into sequential transactions of at most 100 recipients;
                 each transaction is independently atomic.
               </p>
 
@@ -669,7 +681,7 @@ export function BatchPayApp() {
               One list becomes a sequence of verified moves.
             </h2>
             <p>
-              BatchPayArc plans up to 2,000 rows locally, simulates every chunk,
+              BatchPayArc plans the full list locally, simulates every chunk,
               and asks your wallet to sign one transaction at a time. Each
               finalized receipt is checked against the expected USDC Transfer
               events before the next chunk can start.

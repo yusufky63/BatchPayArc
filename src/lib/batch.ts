@@ -23,10 +23,7 @@ export const PAYMENT_DECIMALS = USDC_DECIMALS;
 export const NATIVE_DECIMALS = NATIVE_USDC_DECIMALS;
 export const MIN_PAYMENT_ROWS = 2;
 export const MAX_PAYMENT_ROWS = 100;
-export const MAX_VALIDATION_PAYMENT_ROWS = 2_000;
 export const MAX_UINT256 = (1n << 256n) - 1n;
-export const MAX_BATCH_PAYMENT_TOTAL =
-  MAX_UINT256 * BigInt(MAX_PAYMENT_ROWS);
 export const PAYMENT6_TO_NATIVE18_FACTOR = ERC20_TO_NATIVE_SCALE;
 export const DEFAULT_GAS_BUFFER_BPS = 2_000n;
 export const MAX_GAS_BUFFER_BPS = 100_000n;
@@ -109,7 +106,8 @@ export interface BatchValidationResult {
 }
 
 export interface ValidatePaymentRowsOptions {
-  maxRows?: number;
+  /** `null` validates the complete list without a fixed row-count ceiling. */
+  maxRows?: number | null;
 }
 
 export interface TransferCall {
@@ -380,15 +378,16 @@ export function validatePaymentRows(
   rows: readonly PaymentRow[],
   options: ValidatePaymentRowsOptions = {},
 ): BatchValidationResult {
-  const maxRows = options.maxRows ?? MAX_PAYMENT_ROWS;
+  const maxRows = options.maxRows === undefined
+    ? MAX_PAYMENT_ROWS
+    : options.maxRows;
   if (
-    !Number.isInteger(maxRows) ||
-    maxRows < MIN_PAYMENT_ROWS ||
-    maxRows > MAX_VALIDATION_PAYMENT_ROWS
+    maxRows !== null &&
+    (!Number.isSafeInteger(maxRows) || maxRows < MIN_PAYMENT_ROWS)
   ) {
     fail(
       "invalid_batch_size",
-      `Validation maxRows must be between ${MIN_PAYMENT_ROWS} and ${MAX_VALIDATION_PAYMENT_ROWS}.`,
+      `Validation maxRows must be null or an integer of at least ${MIN_PAYMENT_ROWS}.`,
     );
   }
   const errors: BatchValidationError[] = [];
@@ -405,14 +404,15 @@ export function validatePaymentRows(
       message: "Add at least two recipients.",
     });
   }
-  if (rows.length > maxRows) {
+  if (maxRows !== null && rows.length > maxRows) {
     errors.push({
       code: "too_many_rows",
       message: `You can add up to ${maxRows.toLocaleString("en-US")} recipients.`,
     });
   }
 
-  rows.slice(0, maxRows).forEach((row, rowIndex) => {
+  const rowsToValidate = maxRows === null ? rows : rows.slice(0, maxRows);
+  rowsToValidate.forEach((row, rowIndex) => {
     const recipient = normalizeAddress(row.recipient);
     const amountResult = parsePaymentAmount(row.amount);
 
@@ -606,10 +606,9 @@ export function buildBatchTransaction(input: {
 export function payment6ToNative18(paymentAmount6: bigint): bigint {
   if (
     typeof paymentAmount6 !== "bigint" ||
-    paymentAmount6 < 0n ||
-    paymentAmount6 > MAX_BATCH_PAYMENT_TOTAL
+    paymentAmount6 < 0n
   ) {
-    fail("invalid_amount", "Payment total is outside the supported batch range.");
+    fail("invalid_amount", "Payment total must be a non-negative integer.");
   }
   return paymentAmount6 * PAYMENT6_TO_NATIVE18_FACTOR;
 }
@@ -658,12 +657,11 @@ export function checkBatchBalance({
     paymentTotal6 < 0n ||
     gasReserve18 < 0n ||
     nativeBalance18 > MAX_UINT256 ||
-    gasReserve18 > MAX_UINT256 ||
-    paymentTotal6 > MAX_BATCH_PAYMENT_TOTAL
+    gasReserve18 > MAX_UINT256
   ) {
     fail(
       "invalid_balance",
-      "Balance and reserve values must be valid unsigned uint256 values.",
+      "Balances and reserves must be valid non-negative integer values.",
     );
   }
 

@@ -15,7 +15,6 @@ import {
   ERC20_TRANSFER_ABI,
   MAX_ADDRESS_INPUT_LENGTH,
   MAX_AMOUNT_INPUT_LENGTH,
-  MAX_BATCH_PAYMENT_TOTAL,
   MAX_GAS_BUFFER_BPS,
   MAX_PAYMENT_ROWS,
   MAX_RECEIPT_LOGS,
@@ -410,10 +409,11 @@ describe("native USDC accounting and gas reserve", () => {
     );
   });
 
-  it("rejects payment totals beyond the 100-row uint256 envelope", () => {
-    expectExecutionReason(
-      () => payment6ToNative18(MAX_BATCH_PAYMENT_TOTAL + 1n),
-      "invalid_amount",
+  it("converts aggregate totals larger than one uint256 without a row-count cap", () => {
+    const aggregate = MAX_UINT256 * 200n;
+
+    expect(payment6ToNative18(aggregate)).toBe(
+      aggregate * 1_000_000_000_000n,
     );
   });
 

@@ -12,7 +12,8 @@ The supported flow is intentionally narrow:
 - Arc Testnet only
 - injected EIP-1193 browser wallet
 - directly controlled EOA sender
-- 2-2,000 linked ERC-20 USDC transfers per run
+- at least 2 linked ERC-20 USDC transfers per run, with no fixed total-recipient
+  ceiling imposed by the application
 - deterministic, singleton-free chunks of 2-100 transfers per transaction
 - predeployed Arc `Multicall3From.aggregate3`
 - `allowFailure: false` for every subcall
@@ -25,6 +26,11 @@ export are local browser conveniences and are not trusted approval sources.
 Run history is persisted in unencrypted browser local storage; selected,
 downloaded, and stored data remain subject to the user's browser, device, origin,
 and filesystem security.
+
+The absence of a fixed total-recipient count is not a capacity guarantee.
+Browser memory and CPU, the 1,250,000-byte/character CSV guards, the
+3,000,000-character serialized-history guard, browser storage quota, wallet and
+RPC behavior, calldata, and Arc transaction/block gas impose practical limits.
 
 Only the current repository state is maintained. There are no published
 supported release lines or backwards-compatibility guarantees.
@@ -76,7 +82,7 @@ chain/address but do not prove that either bytecode deployment is authentic.
 
 These are Arc Testnet assumptions, not mainnet addresses. Re-check the official
 [contract address](https://docs.arc.io/arc/references/contract-addresses) and
-[connection](https://docs.arc.io/arc/references/connect-to-arc) references before
+[connection](https://docs.arc.io/integrate/connect-to-arc) references before
 each deployment and after any testnet reset or announced migration.
 
 Official Arc documentation currently shows both `.network` and `.io` RPC
@@ -106,12 +112,12 @@ and verify chain ID `0x4cef52`.
 | Duplicate system event | Native system-emitter logs are excluded from ERC-20 payment verification. |
 | Missing/extra transfer | Expected and actual recipient/amount entries are compared as an exact multiset. |
 | Pathological receipt size | Receipt verification refuses more than 512 logs. |
-| Oversized CSV | The file picker rejects files over 1,000,000 bytes before reading; the parser also rejects strings over 1,000,000 JavaScript characters. |
+| Oversized CSV | The file picker rejects files over 1,250,000 bytes before reading; the parser also rejects strings over 1,250,000 JavaScript characters. |
 | Invalid CSV mutation | Imported rows replace the current list only when the whole file passes parsing and domain validation. |
 | CSV formula injection | Export prefixes trimmed fields beginning with `=`, `+`, `-`, or `@` before applying CSV escaping. |
 | Blind retry after uncertain result | A submitted hash is checkpointed and reconciled before any further action; it is never automatically resent. |
 | Corrupt or incompatible history | Strict version, shape, range, address, hash, ordering, state-evidence, and recomputed plan-digest checks block execution until the data is cleared. |
-| Local-storage quota failure | Oldest completed runs are pruned first; if a required checkpoint still cannot be persisted, no later chunk is started. |
+| Local-storage quota failure | Serialized history is capped at 3,000,000 characters and oldest completed runs are pruned first. The full initial plan and each attempt-start checkpoint must persist before the wallet is invoked; failure stops that transaction before its wallet prompt. |
 
 The root `postcss` override pins the full dependency tree to `8.5.19`. This
 remediates [GHSA-qx2v-qp2m-jg93](https://github.com/advisories/GHSA-qx2v-qp2m-jg93)
@@ -144,14 +150,14 @@ policy, not an Arc protocol guarantee. Refer to Arc's
 [gas-and-fees](https://docs.arc.io/arc/references/gas-and-fees) documentation and
 revalidate assumptions after network changes.
 
-For 101-2,000 recipients, the app creates multiple ordered transactions and
-avoids a singleton final chunk: 101 becomes 99 + 2, and 2,000 becomes 20
-transactions of 100. Each transaction requires its own wallet confirmation,
-hash, gas payment, receipt, and verification. `allowFailure: false` gives
-atomicity only inside that transaction. It does not roll back previously
-verified transactions in the run. For example, if transaction 8 of 20 reverts,
-transactions 1-7 remain final, transaction 8 transfers nothing, and
-transactions 9-20 have not been attempted.
+For any valid list of `N >= 2` recipients, the app creates
+`ceil(N / 100)` ordered transactions and avoids a singleton final chunk: 101
+becomes `99 + 2`, not `100 + 1`. Each transaction requires its own wallet
+confirmation, hash, gas payment, receipt, and verification.
+`allowFailure: false` gives atomicity only inside that transaction. It does not
+roll back previously verified transactions in the run. If transaction `j`
+reverts, transactions before `j` remain final, transaction `j` transfers
+nothing, and later transactions have not been attempted.
 
 `Multicall3From` emits no batch-specific success event. After a successful
 receipt, the app therefore requires USDC-contract `Transfer` logs whose:
@@ -268,9 +274,18 @@ Retention prioritizes unfinished runs. Completed runs are removed oldest-first
 so history normally contains no more than 20 runs and no more than 3,000,000
 serialized characters. Unfinished runs are not silently discarded to satisfy
 those limits; if they alone exceed the application limit, or the browser rejects
-a write, checkpointing fails and the runner stops before starting a later chunk.
-Users can export the current history and remove completed records. Clearing site
-data bypasses application safeguards, so reconcile all submitted and
+a write, checkpointing fails.
+
+The complete initial plan is written before `executeRun` can acquire the lease,
+prepare a transaction, or invoke the wallet. Each new attempt's `submitting`
+checkpoint is likewise written before simulation and the wallet request. If
+either required pre-wallet checkpoint exceeds the 3,000,000-character budget or
+the browser refuses it, the operation fails closed: there is no wallet prompt
+and that transaction is not started. A later post-wallet checkpoint error is
+handled as potentially ambiguous and never authorizes an automatic resend.
+
+Users can export the current history and remove completed records. Clearing
+site data bypasses application safeguards, so reconcile all submitted and
 review-required hashes first.
 
 A renewable, short-lived local-storage lease is used as a best-effort guard
@@ -287,16 +302,19 @@ to a backend. The importer treats CSV text as untrusted data and:
 
 - requires `recipient,amount` or the `address,amount` import alias;
 - maps validation failures to physical CSV row numbers;
-- applies the same address, amount, 2-row minimum, and 2,000-row maximum rules;
+- applies the same address, amount, and 2-row minimum rules without adding a
+  fixed recipient-count ceiling;
 - reports duplicates as warnings without silently removing them;
 - handles an optional UTF-8 BOM, LF/CRLF, blank records, quoted fields,
   multiline fields, and doubled quote escaping; and
 - rejects malformed quoting and unexpected column counts.
 
-The file picker rejects files larger than 1,000,000 bytes before calling
-`File.text()`. The parser has a separate 1,000,000-character limit for direct
-string input. Because the string API cannot know the original encoded byte
-length, any non-UI caller must impose an appropriate byte limit before decoding.
+The file picker rejects files larger than 1,250,000 bytes (1.25 MB, decimal)
+before calling `File.text()`. The parser has a separate
+1,250,000-JavaScript-character limit for direct string input. These are browser
+memory guardrails, not recipient-count promises. Because the string API cannot
+know the original encoded byte length, any non-UI caller must impose an
+appropriate byte limit before decoding.
 
 A valid import replaces the current list and resets field-touch state,
 submission state, and duplicate acknowledgement. An invalid import leaves the
