@@ -7,8 +7,9 @@
 [Testing guide](docs/TESTING.md)
 
 BatchPayArc is a non-custodial, browser-based utility for sending test USDC to
-2-2,000 recipients on Arc Testnet. It plans the list as sequential transactions
-of at most 100 recipients, encodes each payment as an ERC-20
+two or more recipients on Arc Testnet. It plans an `N`-row list as
+`ceil(N / 100)` sequential transactions of at most 100 recipients, encodes each
+payment as an ERC-20
 `transfer(address,uint256)` call, and submits each transaction through
 `Multicall3From.aggregate3(...)`.
 
@@ -25,10 +26,11 @@ device, and site origin. The connected wallet signs every transaction.
 
 ## How it works
 
-1. Compose or import a list of 2–2,000 EVM recipients and USDC amounts.
+1. Compose or import a list of at least 2 EVM recipients and USDC amounts.
 2. Validate every row locally and acknowledge intentional duplicate addresses.
-3. Plan the ordered list as transactions of at most 100 transfers; 2,000 rows
-   become 20 independently atomic transactions.
+3. Deterministically plan the ordered list as `ceil(N / 100)` transactions of
+   at most 100 transfers. The planner prevents a one-recipient final chunk; for
+   example, 101 rows become `99 + 2`.
 4. Simulate the exact `Multicall3From.aggregate3(...)` call, estimate Arc gas,
    and re-check the wallet, chain, and USDC balance before each signature.
 5. Submit one wallet-approved transaction per chunk with every subcall set to
@@ -58,11 +60,11 @@ allowances, `transferFrom`, a relayer, or a custom deployed payment contract.
 - Connects an injected EIP-1193 EOA wallet such as MetaMask or Rabby.
 - Detects the current chain and asks the wallet to switch to Arc Testnet.
 - Reads the linked ERC-20 USDC balance.
-- Validates 2-2,000 recipient addresses and 6-decimal USDC amounts.
+- Validates lists of at least 2 recipient addresses and 6-decimal USDC amounts.
 - Imports and exports local UTF-8 recipient CSV files.
 - Warns about duplicate recipients and requires explicit acknowledgement.
-- Splits a valid list into ordered, singleton-free chunks of no more than 100
-  recipients; 2,000 recipients become 20 separate transactions.
+- Splits an `N`-row list into `ceil(N / 100)` ordered, singleton-free chunks of
+  no more than 100 recipients; 101 recipients become `99 + 2`.
 - Confirms that both USDC and `Multicall3From` have deployed bytecode.
 - Simulates `aggregate3`, estimates EIP-1559 fees, and reserves gas before
   requesting a signature.
@@ -81,7 +83,9 @@ allowances, `transferFrom`, a relayer, or a custom deployed payment contract.
 
 The current repository does **not** implement:
 
-- more than 2,000 recipients in one run or more than 100 in one transaction
+- more than 100 recipients in one transaction
+- runs whose immutable plan and checkpoint ledger cannot fit within the
+  3,000,000-character local-storage checkpoint budget
 - WalletConnect QR/mobile sessions
 - Safe, multisig, smart-account, or ERC-4337 flows
 - scheduled, recurring, or automatic retries
@@ -130,14 +134,15 @@ npm start
 1. Fund an EOA with testnet USDC from the Circle Faucet.
 2. Connect MetaMask, Rabby, or another injected EIP-1193 wallet.
 3. Switch the wallet to Arc Testnet when prompted.
-4. Enter between 2 and 2,000 recipient addresses and amounts, or import a valid
-   UTF-8 CSV file.
+4. Enter at least 2 recipient addresses and amounts, or import a valid UTF-8
+   CSV file.
 5. Review the run total, transaction count, next-transaction gas reserve,
    balance, and projected remainder.
 6. If an address is repeated, confirm that each repeated row is intentional.
 7. Start the run and inspect the destination contract, chain, account, and
-   calldata in the wallet before every signature. A 2,000-recipient run requires
-   20 distinct transactions and therefore 20 wallet confirmations.
+   calldata in the wallet before every signature. An `N`-recipient run requires
+   `ceil(N / 100)` distinct transactions and wallet confirmations; 101 recipients
+   require two transactions planned as `99 + 2`.
 8. Keep the page available while each receipt is verified. If the run stops,
    use local transaction history to see the exact chunk and row range, then
    resume or reconcile as allowed by its checkpoint state.
@@ -151,7 +156,7 @@ before taking any other action.
 
 | Rule | Current behavior |
 | --- | --- |
-| Recipient count per run | Minimum 2, maximum 2,000 |
+| Recipient count per run | Minimum 2; no fixed row-count ceiling. CSV size, browser resources, and the required 3,000,000-character checkpoint impose practical limits. |
 | Recipient count per transaction | Minimum 2, maximum 100; the planner avoids a one-recipient final transaction |
 | Address | Valid EVM address; the zero address is rejected |
 | Amount | Plain positive decimal USDC value |
@@ -176,15 +181,14 @@ and [gas reference](https://docs.arc.io/arc/references/gas-and-fees).
 BatchPayArc therefore keeps 100 as a conservative **per-transaction application
 cap**, not as a protocol guarantee. Every chunk is independently simulated and
 estimated before its wallet prompt. The deterministic planner preserves input
-order and avoids a singleton final chunk; for example, 101 recipients become
-99 + 2, while 2,000 become 20 chunks of 100.
+order, creates `ceil(N / 100)` chunks, and avoids a singleton final chunk; for
+example, 101 recipients become `99 + 2`.
 
 Atomicity is transaction-local. Within one chunk, `allowFailure: false` means
 one failed transfer reverts every transfer in that transaction. There is no
-all-or-nothing guarantee across a multi-transaction run. If chunk 8 of a
-2,000-recipient run fails after chunks 1-7 were verified, the first 700 transfers
-remain final, rows 701-800 were not sent by the reverted transaction, and later
-rows were not attempted.
+all-or-nothing guarantee across a multi-transaction run. If a later chunk fails
+after earlier chunks were verified, those earlier transfers remain final, the
+reverted chunk sends no payments, and subsequent chunks are not attempted.
 
 Checkpoint behavior is intentionally conservative:
 
@@ -200,11 +204,11 @@ Checkpoint behavior is intentionally conservative:
 ### CSV workflow
 
 Use **Import CSV** to select a local file. The browser rejects files larger than
-1,000,000 bytes before reading them, and the parser separately rejects text longer
-than 1,000,000 JavaScript characters. A valid import replaces the current
-recipient list; it does not append or merge. If any row is invalid, the import
-does not modify the current list and the UI displays the first three errors plus
-the number of additional errors.
+1,250,000 bytes before reading them (shown as 1.25 MB in the UI), and the parser
+separately rejects text longer than 1,250,000 JavaScript characters. A valid
+import replaces the current recipient list; it does not append or merge. If any
+row is invalid, the import does not modify the current list and the UI displays
+the first three errors plus the number of additional errors.
 
 After import, review every row and the calculated total. Duplicate recipients
 remain separate transfers, are highlighted, and still require the normal
@@ -228,9 +232,9 @@ The CSV format is:
 | --- | --- |
 | Canonical header | `recipient,amount` |
 | Accepted import alias | `address,amount` |
-| Data rows | Minimum 2, maximum 2,000 |
-| Browser file limit | 1,000,000 bytes |
-| Parser text limit | 1,000,000 JavaScript characters |
+| Data rows | Minimum 2; no fixed row-count ceiling. File, parser, browser-memory, and checkpoint budgets still apply. |
+| Browser file limit | 1,250,000 bytes, displayed as 1.25 MB in the UI |
+| Parser text limit | 1,250,000 JavaScript characters |
 | Encoding details | Optional UTF-8 BOM, LF/CRLF, ignored blank lines, trimmed fields |
 | Quoting | Quoted and multiline fields; doubled quotes are unescaped |
 | Validation | Same EVM address, zero-address, amount, precision, and uint256 rules as manual rows |
@@ -238,7 +242,7 @@ The CSV format is:
 | Import behavior | A wholly valid file replaces the current list; an invalid file changes nothing |
 | Compose export | Current visible rows in `batchpayarc-recipients.csv`; rows may not yet be valid or submitted |
 | Result export | Verified payment rows in a hash-prefixed filename; the file does not contain receipt metadata |
-| Export encoding | Canonical header; CSV escaping and spreadsheet-formula prefix neutralization; more than 2,000 rows throws |
+| Export encoding | Canonical header, CSV escaping, and spreadsheet-formula prefix neutralization |
 
 Example developer usage:
 
@@ -255,13 +259,14 @@ if (!parsed.isValid) {
 
 The string API cannot measure the original file size, so non-UI callers must
 apply their own byte limit before decoding. It still enforces the independent
-1,000,000-character parser limit. The exporter escapes CSV syntax and prefixes
+1,250,000-character parser limit. The exporter escapes CSV syntax and prefixes
 trimmed fields beginning with `=`, `+`, `-`, or `@` with an apostrophe to reduce
 spreadsheet-formula execution risk; it does not independently validate rows.
 
 Lists above 100 rows are planned inside the app. Each chunk is still a separate
 transaction with its own wallet confirmation, gas cost, hash, receipt, and
-atomicity boundary.
+atomicity boundary. An `N`-row list produces `ceil(N / 100)` chunks, with the
+last two chunks rebalanced when necessary to prevent a singleton final chunk.
 
 ## Local transaction history
 
@@ -281,11 +286,17 @@ This storage is a recovery aid, not a private database or onchain proof:
 - the history JSON can be exported as an unencrypted, user-controlled
   reconciliation file (the app does not import it), and completed records can
   be removed or cleared from the UI;
-- unfinished runs are retained ahead of completed ones; completed records are
-  trimmed oldest-first so storage normally contains at most 20 runs and remains
-  within the app's 3,000,000-character limit; and
-- if a required checkpoint cannot be persisted, execution stops before starting
-  a later chunk.
+- unfinished runs are never removed by automatic retention; up to 20 completed
+  runs are kept and older completed records are trimmed first;
+- the complete serialized history envelope has an application budget of
+  3,000,000 JavaScript characters. This is a practical resource limit, not a
+  promise that every list size will fit: the browser's own storage quota and
+  available memory can be lower; and
+- the immutable plan must be synchronously checkpointed before the first wallet
+  request. If the list cannot fit alongside retained unfinished history, no
+  wallet request is opened and no transaction starts. If a later required hash
+  or receipt checkpoint cannot be persisted, execution stops before advancing
+  to another chunk.
 
 A short-lived, best-effort local lease discourages two tabs on the same origin
 from executing the same run concurrently. It is not a cross-device lock or a
@@ -439,7 +450,7 @@ See [Testing](docs/TESTING.md) for the manual matrix.
 | Wrong-network banner remains | Switch to chain ID `5042002`. If adding it manually, use hex `0x4CEF52`, the configured RPC, symbol `USDC`, and ArcScan explorer. |
 | Wallet labels the gas asset as ETH | Some wallets do not display custom gas tokens correctly. Arc uses native USDC; the app's amounts and fees remain denominated in USDC. |
 | Insufficient USDC | The same underlying balance must cover both the payment total and gas. Request test USDC or reduce the batch. |
-| CSV import is rejected | Use a UTF-8 file no larger than 1,000,000 bytes with `recipient,amount` or `address,amount`, exactly two columns, and 2-2,000 valid data rows. Reported row numbers refer to physical CSV rows. |
+| CSV import is rejected | Use a UTF-8 file no larger than 1,250,000 bytes (shown as 1.25 MB in the UI) with `recipient,amount` or `address,amount`, exactly two columns, and at least 2 valid data rows. There is no fixed row-count ceiling, but the parser and checkpoint budgets still apply. Reported row numbers refer to physical CSV rows. |
 | Valid CSV replaced existing rows | This is intentional: import replaces the current list rather than merging it. Export the current list first if it must be retained. |
 | Simulation fails | Re-check every address and amount, the sender's balance, recipient restrictions/blocklisting, RPC chain ID, and deployed contract addresses. |
 | RPC returns `429` or times out | The app normally advances through its fallback pool. If all providers fail, configure another trusted Arc Testnet endpoint with `NEXT_PUBLIC_ARC_RPC_URL`, restart/rebuild, and verify `eth_chainId`. |

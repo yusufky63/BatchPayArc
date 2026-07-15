@@ -62,6 +62,16 @@ describe("wallet and RPC error mapping", () => {
     expect(toUserFacingError(error)).toContain("allowlisted Arc contracts");
   });
 
+  it("preserves actionable local-history quota errors", () => {
+    const error = {
+      name: "BatchHistoryError",
+      reason: "quota",
+      message: "This recipient list cannot fit in the local checkpoint budget.",
+    };
+
+    expect(toUserFacingError(error)).toBe(error.message);
+  });
+
   it("never tells a user to retry when a transaction hash may exist", () => {
     const message = toUserFacingError(new Error("receipt decode failure"), {
       transactionSubmitted: true,

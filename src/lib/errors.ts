@@ -75,6 +75,9 @@ export function toUserFacingError(
   const reason = errorChain(error).find(
     (item) => typeof item.reason === "string",
   )?.reason;
+  const historyError = errorChain(error).find(
+    (item) => item.name === "BatchHistoryError",
+  );
 
   if (options.transactionSubmitted) {
     return "The transaction was submitted, but its final status could not be verified. Do not retry; review the transaction hash in ArcScan.";
@@ -82,6 +85,17 @@ export function toUserFacingError(
 
   if (isExplicitWalletRejection(error)) {
     return "The request was rejected in your wallet. No payment was sent.";
+  }
+
+  if (
+    historyError &&
+    (reason === "quota" ||
+      reason === "unavailable" ||
+      reason === "corrupt" ||
+      reason === "unsupported_version")
+  ) {
+    return historyError.message ??
+      "Local transaction history is unavailable. No payment was sent.";
   }
 
   if (

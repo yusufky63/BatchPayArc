@@ -38,12 +38,12 @@ const steps = [
   {
     index: "01",
     title: "Compose",
-    copy: "Enter 2–2,000 recipients or import a UTF-8 CSV. Addresses, amounts, precision, totals, and duplicates are checked locally.",
+    copy: "Enter at least two recipients or import a UTF-8 CSV. Addresses, amounts, precision, totals, and duplicates are checked locally.",
   },
   {
     index: "02",
     title: "Plan",
-    copy: "The ordered list becomes deterministic chunks of at most 100 transfers. A 2,000-row run becomes 20 separate transactions.",
+    copy: "The ordered list becomes deterministic chunks of at most 100 transfers, with no fixed total-recipient ceiling imposed by BatchPayArc.",
   },
   {
     index: "03",
@@ -123,7 +123,7 @@ export default function HowItWorksPage() {
 
           <aside className={styles.heroCard} aria-label="Core limits">
             <div>
-              <strong>2K</strong>
+              <strong>N</strong>
               <span>RECIPIENTS / RUN</span>
             </div>
             <div>
@@ -288,9 +288,9 @@ export default function HowItWorksPage() {
               final and later chunks are not attempted.
             </p>
             <div className={styles.example}>
-              <span>2,000 ROW EXAMPLE</span>
-              <strong>20 × 100</strong>
-              <small>20 wallet approvals · 20 hashes · 20 atomic boundaries</small>
+              <span>FULL LIST</span>
+              <strong>N → ≤100</strong>
+              <small>One wallet approval · one hash · one atomic boundary per chunk</small>
             </div>
           </article>
 

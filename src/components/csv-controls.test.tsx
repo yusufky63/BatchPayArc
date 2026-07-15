@@ -45,10 +45,12 @@ describe("CsvControls", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Imported 2 recipients.",
     );
-    expect(screen.getByText("UTF-8 / recipient,amount / 2–2,000 rows")).toBeVisible();
+    expect(
+      screen.getByText("UTF-8 / recipient,amount / 2+ rows / up to 1.25 MB"),
+    ).toBeVisible();
   });
 
-  it("rejects files above the safe 1 MB import ceiling before reading", async () => {
+  it("rejects files above the safe 1.25 MB import ceiling before reading", async () => {
     const onImport = vi.fn();
     render(<CsvControls rows={rows} onImport={onImport} />);
     const text = vi.fn(async () => "recipient,amount");
@@ -64,7 +66,7 @@ describe("CsvControls", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "CSV files must be 1 MB or smaller.",
+      "CSV files must be 1.25 MB or smaller.",
     );
     expect(text).not.toHaveBeenCalled();
     expect(onImport).not.toHaveBeenCalled();

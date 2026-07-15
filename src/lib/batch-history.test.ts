@@ -202,6 +202,42 @@ describe("batch history serialization", () => {
     expect(Object.isFrozen(restored.chunks)).toBe(true);
   });
 
+  it("round-trips an aggregate payment total larger than uint256", () => {
+    const run = createBatchJobRun(
+      makePlan(
+        "aggregate-bigint-job",
+        9_500,
+        2,
+        [MAX_UINT256, MAX_UINT256],
+      ),
+    );
+
+    const [restored] = parseBatchHistory(serializeBatchHistory([run]));
+
+    expect(restored.plan.totalAmount).toBe(MAX_UINT256 * 2n);
+    expect(restored.plan.payments.map(({ amount }) => amount)).toEqual([
+      MAX_UINT256,
+      MAX_UINT256,
+    ]);
+  });
+
+  it(
+    "saves and restores a representative 20,000-recipient run",
+    () => {
+      const run = createBatchJobRun(makePlan("large-job", 10_000, 20_000));
+      const serialized = serializeBatchHistory([run]);
+
+      expect(serialized.length).toBeLessThan(MAX_HISTORY_CHARACTERS);
+      expect(saveBatchHistory(localStorage, [run])).toEqual([run]);
+
+      const [restored] = loadBatchHistory(localStorage);
+      expect(restored.plan.payments).toHaveLength(20_000);
+      expect(restored.plan.chunks).toHaveLength(200);
+      expect(restored.plan.payments.at(-1)?.rowIndex).toBe(19_999);
+    },
+    15_000,
+  );
+
   it("saves, loads, and clears a history envelope through localStorage", () => {
     const run = createBatchJobRun(makePlan());
 

@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     template: "%s · BatchPayArc",
   },
   description:
-    "Send test USDC to up to 2,000 recipients through verified, resumable Arc Testnet batches.",
+    "Send test USDC through verified, resumable Arc Testnet batches of up to 100 transfers per transaction.",
   applicationName: "BatchPayArc",
   openGraph: {
     title: "BatchPayArc — Many payouts, one motion.",

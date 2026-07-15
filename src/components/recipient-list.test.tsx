@@ -7,7 +7,6 @@ import {
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { MAX_JOB_PAYMENT_ROWS } from "@/lib/batch-job";
 
 import {
   RECIPIENT_PAGE_SIZE,
@@ -267,17 +266,17 @@ describe("RecipientList", () => {
     expect(container.querySelector("#recipient-101-address")).toBeVisible();
   });
 
-  it("disables adding at the 2,000-recipient job ceiling without rendering every row", () => {
-    const maximumRows = createRows(MAX_JOB_PAYMENT_ROWS);
+  it("keeps adding available for a 20,000-recipient paginated list", () => {
+    const largeRows = createRows(20_000);
 
-    const { container } = renderRecipientList({ rows: maximumRows });
+    const { container, props } = renderRecipientList({ rows: largeRows });
 
-    expect(
-      container.querySelector(".add-recipient"),
-    ).toBeDisabled();
-    expect(
-      screen.getByText("2,000 / 2,000"),
-    ).toBeVisible();
+    expect(container.querySelector(".add-recipient")).toBeEnabled();
+    expect(screen.getByText("20,000 recipients")).toBeVisible();
+    expect(screen.getByText("Page 1 of 200")).toBeVisible();
     expect(container.querySelectorAll(".recipient-row")).toHaveLength(100);
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>(".add-recipient")!);
+    expect(props.onAdd).toHaveBeenCalledOnce();
   });
 });
